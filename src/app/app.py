@@ -5,11 +5,13 @@ from pathlib import Path
 import pandas as pd
 import plotly.graph_objects as go
 from dash import Dash, Input, Output, State, dcc, html
+from sklearn.inspection import permutation_importance
 
 from src.models.features import (
     NUMERIC_FEATURES,
     CATEGORICAL_FEATURES,
     CLASS_ORDER,
+    TARGET,
 )
 from src.models.model import load_model, predict_with_explanation
 
@@ -24,6 +26,21 @@ BINARY_FEATURES = {
     "exercise_day",
     "sleep_aid_used",
     "shift_work",
+}
+
+NUMERIC_LIMITS = {
+    "age": (18, 120),
+    "bmi": (1, 100),
+    "sleep_duration_hrs": (0, 24),
+    "sleep_latency_mins": (0, 1440),
+    "wake_episodes_per_night": (0, None),
+    "caffeine_mg_before_bed": (0, None),
+    "alcohol_units_before_bed": (0, None),
+    "screen_time_before_bed_mins": (0, 1440),
+    "steps_that_day": (0, None),
+    "nap_duration_mins": (0, 1440),
+    "work_hours_that_day": (0, 24),
+    "heart_rate_resting_bpm": (1, None),
 }
 
 LABELS = {
@@ -86,16 +103,20 @@ SECTIONS = {
 
 def read_data():
     """Read the dataset to obtain valid input values."""
-    if DATA_PATH.exists():
+
+    try:
         return pd.read_csv(DATA_PATH)
-    return None
+
+    except (OSError, ValueError):
+        return None
 
 
 def make_field(feature, model, df):
     """Build an input matching the trained model's feature."""
+
     label = LABELS.get(feature, feature)
 
-    baseline = model.baseline.get(feature)
+    baseline = model.baseline.get(feature) if model is not None else None
 
     if feature in BINARY_FEATURES:
         control = dcc.Dropdown(
@@ -129,10 +150,17 @@ def make_field(feature, model, df):
         )
 
     else:
+        minimum, maximum = NUMERIC_LIMITS.get(
+            feature, (None, None)
+        )
+
         control = dcc.Input(
             id=f"field-{feature}",
             type="number",
             value=float(baseline) if baseline is not None else None,
+            min=minimum,
+            max=maximum,
+            step="any",
             className="form-input",
             debounce=True,
         )
@@ -233,11 +261,119 @@ def factors_chart(factors):
         font=dict(family="Arial"),
     )
 
+    fig.update_yaxes(automargin=True)
+
+    return fig
+
+
+def dataset_distribution_chart(df):
+    """Show the distribution of sleep disorder risk in the dataset."""
+
+    counts = (
+        df[TARGET]
+        .value_counts()
+        .reindex(CLASS_ORDER, fill_value=0)
+    )
+
+    percentages = (
+        counts / counts.sum() * 100
+        if counts.sum() > 0
+        else counts.astype(float)
+    )
+
+    fig = go.Figure(
+        go.Bar(
+            x=CLASS_ORDER,
+            y=percentages.tolist(),
+            marker_color=[
+                "#84c9ad",
+                "#a79be7",
+                "#edbf80",
+                "#e58b9b",
+            ],
+            text=[f"{v:.1f}%" for v in percentages],
+            textposition="outside",
+            hovertemplate="%{x}: %{y:.1f}%<extra></extra>",
+        )
+    )
+
+    fig.update_layout(
+        template="plotly_white",
+        height=310,
+        margin=dict(l=35, r=15, t=25, b=35),
+        yaxis=dict(title="Percentage (%)", range=[0, 110]),
+        xaxis_title=None,
+        paper_bgcolor="white",
+        plot_bgcolor="white",
+        showlegend=False,
+        font=dict(family="Arial"),
+    )
+
+    return fig
+
+
+def feature_importance_chart(model, df):
+    """Show the overall importance of the model's features."""
+
+    sample = df.sample(
+        n=min(1000, len(df)),
+        random_state=42,
+    )
+
+    importance = permutation_importance(
+        model.pipeline,
+        sample[FEATURES],
+        sample[TARGET],
+        scoring="f1_macro",
+        n_repeats=3,
+        random_state=42,
+    )
+
+    values = pd.Series(
+        importance.importances_mean,
+        index=FEATURES,
+    ).nlargest(10).sort_values()
+
+    names = [
+        LABELS.get(name, name.replace("_", " ").title())
+        for name in values.index
+    ]
+
+    fig = go.Figure(
+        go.Bar(
+            x=values.tolist(),
+            y=names,
+            orientation="h",
+            marker_color="#8274d8",
+            hovertemplate="%{y}: %{x:.4f}<extra></extra>",
+        )
+    )
+
+    fig.add_vline(x=0, line_color="#aaa6ba")
+
+    fig.update_layout(
+        template="plotly_white",
+        height=400,
+        margin=dict(l=10, r=20, t=20, b=40),
+        xaxis_title="Decrease in macro-F1",
+        yaxis_title=None,
+        paper_bgcolor="white",
+        plot_bgcolor="white",
+        font=dict(family="Arial"),
+    )
+
+    fig.update_yaxes(automargin=True)
+
     return fig
 
 
 def create_app() -> Dash:
-    model = load_model(MODEL_PATH)
+    try:
+        model = load_model(MODEL_PATH)
+
+    except FileNotFoundError:
+        model = None
+
     df = read_data()
 
     app = Dash(
@@ -364,6 +500,92 @@ def create_app() -> Dash:
                         className="dashboard-grid",
                     ),
 
+                    html.Section(
+                        [
+                            html.Div(
+                                [
+                                    html.Span(
+                                        "03 / DATASET INSIGHTS",
+                                        className="eyebrow",
+                                    ),
+                                    html.H2("Explore the dataset"),
+                                    html.P(
+                                        "Explore sleep disorder risk "
+                                        "across the dataset and understand "
+                                        "which features are most important "
+                                        "to the model."
+                                    ),
+                                ],
+                                className="card-header",
+                            ),
+
+                            html.Div(
+                                [
+                                    html.Div(
+                                        [
+                                            html.H3(
+                                                "Sleep disorder risk distribution",
+                                                className="chart-title",
+                                            ),
+                                            dcc.Graph(
+                                                figure=dataset_distribution_chart(df),
+                                                config={"displayModeBar": False},
+                                                responsive=True,
+                                            )
+                                            if (
+                                                df is not None
+                                                and not df.empty
+                                                and TARGET in df.columns
+                                            )
+                                            else html.P(
+                                                "Dataset unavailable."
+                                            ),
+                                            html.P(
+                                                "Distribution of sleep disorder "
+                                                "risk categories across the "
+                                                "synthetic dataset.",
+                                                className="info-note",
+                                            ),
+                                        ],
+                                        className="insight-chart",
+                                    ),
+
+                                    html.Div(
+                                        [
+                                            html.H3(
+                                                "Overall feature importance",
+                                                className="chart-title",
+                                            ),
+                                            html.Button(
+                                                "Calculate feature importance",
+                                                id="importance-button",
+                                                n_clicks=0,
+                                                className="primary-button",
+                                            ),
+                                            dcc.Loading(
+                                                html.Div(
+                                                    id="importance-results"
+                                                ),
+                                                type="circle",
+                                            ),
+                                            html.P(
+                                                "Importance is measured by the "
+                                                "decrease in macro-F1 when a "
+                                                "feature is shuffled. Results "
+                                                "are based on a sample of the "
+                                                "dataset and do not prove causation.",
+                                                className="info-note",
+                                            ),
+                                        ],
+                                        className="insight-chart",
+                                    ),
+                                ],
+                                className="insights-grid",
+                            ),
+                        ],
+                        className="card dataset-panel",
+                    ),
+
                     html.Footer(
                         [
                             html.Span(
@@ -394,6 +616,18 @@ def create_app() -> Dash:
         prevent_initial_call=True,
     )
     def update_prediction(n_clicks, *values):
+        if model is None:
+            return html.Div(
+                [
+                    html.H3("Prediction unavailable"),
+                    html.P(
+                        "The trained model is missing. "
+                        "Please train the model first."
+                    ),
+                ],
+                className="error-message",
+            )
+
         user_inputs = {}
 
         for feature, value in zip(FEATURES, values):
@@ -401,7 +635,33 @@ def create_app() -> Dash:
                 continue
 
             if feature in NUMERIC_FEATURES:
-                user_inputs[feature] = float(value)
+                try:
+                    value = float(value)
+                except (ValueError, TypeError):
+                    return html.Div(
+                        [
+                            html.H3("Invalid input"),
+                            html.P(f"Please enter a valid value for {LABELS.get(feature, feature)}."),
+                        ],
+                        className="error-message",
+                    )
+
+                minimum, maximum = NUMERIC_LIMITS.get(feature, (None, None))
+
+                if (
+                    (minimum is not None and value < minimum)
+                    or (maximum is not None and value > maximum)
+                ):
+                    return html.Div(
+                        [
+                            html.H3("Invalid input"),
+                            html.P(f"Please enter a valid value for {LABELS.get(feature, feature)}."),
+                        ],
+                        className="error-message",
+                    )
+
+                user_inputs[feature] = value
+
             else:
                 user_inputs[feature] = str(value)
 
@@ -409,6 +669,7 @@ def create_app() -> Dash:
             result = predict_with_explanation(
                 model, user_inputs
             )
+
         except Exception as exc:
             return html.Div(
                 [
@@ -483,6 +744,42 @@ def create_app() -> Dash:
                 ),
             ],
             className="prediction-output",
+        )
+
+    @app.callback(
+        Output("importance-results", "children"),
+        Input("importance-button", "n_clicks"),
+        prevent_initial_call=True,
+    )
+    def update_importance(n_clicks):
+        if df is None or df.empty:
+            return html.Div(
+                "Dataset unavailable.",
+                className="error-message",
+            )
+
+        if model is None:
+            return html.Div(
+                "Trained model unavailable.",
+                className="error-message",
+            )
+
+        try:
+            fig = feature_importance_chart(model, df)
+
+        except Exception as exc:
+            return html.Div(
+                [
+                    html.H3("Feature importance unavailable"),
+                    html.P(str(exc)),
+                ],
+                className="error-message",
+            )
+
+        return dcc.Graph(
+            figure=fig,
+            config={"displayModeBar": False},
+            responsive=True,
         )
 
     return app

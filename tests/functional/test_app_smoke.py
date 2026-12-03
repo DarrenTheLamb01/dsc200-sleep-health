@@ -140,3 +140,12 @@ def test_prediction_failure_shows_error_message_not_results(
     assert "Prediction unavailable" in text
     assert "model exploded" in text
     assert not [n for n in walk(tree) if n.get("type") == "Graph"]
+
+def test_invalid_input_shows_error_message(app, default_inputs):
+    values = {**default_inputs, "sleep_duration_hrs": 30.0}
+    tree = click_analyze(app, values)
+    text = " ".join(text_of(tree))
+
+    assert "Invalid input" in text
+    assert "Sleep duration" in text
+    assert not [n for n in walk(tree) if n.get("type") == "Graph"]

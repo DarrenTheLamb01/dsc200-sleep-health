@@ -33,8 +33,27 @@ def make_synthetic_df(n: int, seed: int) -> pd.DataFrame:
     """Random rows whose label depends on stress_score, so there is signal."""
     rng = np.random.default_rng(seed)
     df = pd.DataFrame({c: rng.normal(size=n) for c in NUMERIC_FEATURES})
+
+    df["age"] = rng.integers(18, 80, size=n)
+    df["bmi"] = rng.uniform(18, 40, size=n)
+    df["sleep_duration_hrs"] = rng.uniform(4, 10, size=n)
+    df["sleep_latency_mins"] = rng.uniform(0, 60, size=n)
+    df["wake_episodes_per_night"] = rng.integers(0, 5, size=n)
+    df["caffeine_mg_before_bed"] = rng.uniform(0, 300, size=n)
+    df["alcohol_units_before_bed"] = rng.uniform(0, 4, size=n)
+    df["screen_time_before_bed_mins"] = rng.uniform(0, 180, size=n)
+    df["exercise_day"] = rng.integers(0, 2, size=n)
+    df["steps_that_day"] = rng.integers(1000, 15000, size=n)
+    df["nap_duration_mins"] = rng.uniform(0, 90, size=n)
+    df["work_hours_that_day"] = rng.uniform(0, 12, size=n)
+    df["heart_rate_resting_bpm"] = rng.uniform(50, 100, size=n)
+    df["sleep_aid_used"] = rng.integers(0, 2, size=n)
+    df["shift_work"] = rng.integers(0, 2, size=n)
+    df["room_temperature_celsius"] = rng.uniform(16, 28, size=n)
+
     for c in CATEGORICAL_FEATURES:
         df[c] = rng.choice(CATEGORIES[c], size=n)
+
     bins = np.digitize(df["stress_score"], [-0.3, 0.8, 1.5])
     df[TARGET] = [CLASS_ORDER[b] for b in bins]
     return df

@@ -342,4 +342,43 @@ body {
     .footer {
         flex-direction: column;
     }
+    
+    .dataset-panel {
+        margin-top: 24px;
+    }
+
+    .insights-grid {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 24px;
+        align-items: start;
+    }
+
+    .insight-chart {
+        min-width: 0;
+    }
+
+    .insight-chart .chart-title {
+        margin-top: 0;
+    }
+
+    .insight-chart .primary-button {
+        margin-top: 12px;
+        margin-bottom: 20px;
+    }
+
+    .prediction-output .info-note {
+        max-width: none;
+        text-align: left;
+    }
+
+    .risk-summary .risk-label {
+        max-width: none;
+    }
+
+    @media (max-width: 850px) {
+        .insights-grid {
+            grid-template-columns: 1fr;
+        }
+    }
 }
