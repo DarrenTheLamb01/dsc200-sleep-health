@@ -100,6 +100,22 @@ def test_save_load_round_trip(fitted, tmp_path):
     )
 
 
+def test_global_feature_importance_covers_every_feature(fitted):
+    model, val_df = fitted
+    importance = M.global_feature_importance(model, val_df)
+    assert set(importance) == set(FEATURES)
+    assert all(isinstance(v, float) for v in importance.values())
+
+
+def test_global_feature_importance_ranks_the_real_signal_first(fitted):
+    # The synthetic label depends only on stress_score, so shuffling it
+    # should hurt macro-F1 the most.
+    model, val_df = fitted
+    importance = M.global_feature_importance(model, val_df)
+    assert max(importance, key=importance.get) == "stress_score"
+    assert importance["stress_score"] > 0
+
+
 def test_load_missing_model_raises(tmp_path):
     with pytest.raises(FileNotFoundError):
         M.load_model(tmp_path / "nope.joblib")
