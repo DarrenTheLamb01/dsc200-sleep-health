@@ -2,10 +2,15 @@
 
 from pathlib import Path
 
+import math
 import pandas as pd
 import plotly.graph_objects as go
 from dash import Dash, Input, Output, State, dcc, html
-from sklearn.inspection import permutation_importance
+from src.models.model import (
+    load_model,
+    predict_with_explanation,
+    global_feature_importance,
+)
 
 from src.models.features import (
     NUMERIC_FEATURES,
@@ -37,10 +42,14 @@ NUMERIC_LIMITS = {
     "caffeine_mg_before_bed": (0, None),
     "alcohol_units_before_bed": (0, None),
     "screen_time_before_bed_mins": (0, 1440),
+    "exercise_day": (0, 1),
     "steps_that_day": (0, None),
     "nap_duration_mins": (0, 1440),
+    "stress_score": (0, 10),
     "work_hours_that_day": (0, 24),
     "heart_rate_resting_bpm": (1, None),
+    "sleep_aid_used": (0, 1),
+    "shift_work": (0, 1),
 }
 
 LABELS = {
@@ -150,19 +159,13 @@ def make_field(feature, model, df):
         )
 
     else:
-        minimum, maximum = NUMERIC_LIMITS.get(
-            feature, (None, None)
-        )
-
         control = dcc.Input(
             id=f"field-{feature}",
             type="number",
             value=float(baseline) if baseline is not None else None,
-            min=minimum,
-            max=maximum,
             step="any",
             className="form-input",
-            debounce=True,
+            debounce=False,
         )
 
     return html.Div(
@@ -233,7 +236,7 @@ def factors_chart(factors):
         for name, _ in factors
     ][::-1]
 
-    values = [float(value) for _, value in factors][::-1]
+    values = [float(value) * 100 for _, value in factors][::-1]
 
     fig = go.Figure(
         go.Bar(
@@ -244,7 +247,7 @@ def factors_chart(factors):
                 "#e58b9b" if value > 0 else "#8274d8"
                 for value in values
             ],
-            hovertemplate="%{y}: %{x:+.4f}<extra></extra>",
+            hovertemplate="%{y}: %{x:+.2f} points<extra></extra>",
         )
     )
 
@@ -254,7 +257,7 @@ def factors_chart(factors):
         template="plotly_white",
         height=350,
         margin=dict(l=10, r=20, t=20, b=40),
-        xaxis_title="Change in expected severity",
+        xaxis_title="Change in severity score (points)",
         yaxis_title=None,
         paper_bgcolor="white",
         plot_bgcolor="white",
@@ -315,24 +318,9 @@ def dataset_distribution_chart(df):
 def feature_importance_chart(model, df):
     """Show the overall importance of the model's features."""
 
-    sample = df.sample(
-        n=min(1000, len(df)),
-        random_state=42,
-    )
+    importance = global_feature_importance(model, df)
 
-    importance = permutation_importance(
-        model.pipeline,
-        sample[FEATURES],
-        sample[TARGET],
-        scoring="f1_macro",
-        n_repeats=3,
-        random_state=42,
-    )
-
-    values = pd.Series(
-        importance.importances_mean,
-        index=FEATURES,
-    ).nlargest(10).sort_values()
+    values = pd.Series(importance).nlargest(10).sort_values()
 
     names = [
         LABELS.get(name, name.replace("_", " ").title())
@@ -649,13 +637,18 @@ def create_app() -> Dash:
                 minimum, maximum = NUMERIC_LIMITS.get(feature, (None, None))
 
                 if (
-                    (minimum is not None and value < minimum)
+                    not math.isfinite(value)
+                    or (minimum is not None and value < minimum)
                     or (maximum is not None and value > maximum)
+                    or (feature in BINARY_FEATURES and value not in (0, 1))
                 ):
                     return html.Div(
                         [
                             html.H3("Invalid input"),
-                            html.P(f"Please enter a valid value for {LABELS.get(feature, feature)}."),
+                            html.P(
+                                f"Please enter a valid value for "
+                                f"{LABELS.get(feature, feature)}."
+                            ),
                         ],
                         className="error-message",
                     )

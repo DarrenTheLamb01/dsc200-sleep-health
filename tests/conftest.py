@@ -45,6 +45,7 @@ def make_synthetic_df(n: int, seed: int) -> pd.DataFrame:
     df["exercise_day"] = rng.integers(0, 2, size=n)
     df["steps_that_day"] = rng.integers(1000, 15000, size=n)
     df["nap_duration_mins"] = rng.uniform(0, 90, size=n)
+    df["stress_score"] = rng.uniform(0, 10, size=n)
     df["work_hours_that_day"] = rng.uniform(0, 12, size=n)
     df["heart_rate_resting_bpm"] = rng.uniform(50, 100, size=n)
     df["sleep_aid_used"] = rng.integers(0, 2, size=n)
@@ -54,7 +55,7 @@ def make_synthetic_df(n: int, seed: int) -> pd.DataFrame:
     for c in CATEGORICAL_FEATURES:
         df[c] = rng.choice(CATEGORIES[c], size=n)
 
-    bins = np.digitize(df["stress_score"], [-0.3, 0.8, 1.5])
+    bins = np.digitize(df["stress_score"], [2.5, 5.0, 7.5])
     df[TARGET] = [CLASS_ORDER[b] for b in bins]
     return df
 

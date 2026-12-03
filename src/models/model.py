@@ -1,4 +1,5 @@
 """Model training, evaluation, and explanations. Owner: Modeling lead."""
+from sklearn.inspection import permutation_importance
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Dict, List, Union
@@ -193,4 +194,26 @@ def predict_with_explanation(
         "top_factors": [(f, round(c, 4) + 0.0) for f, c in top[:TOP_K]],  # +0.0 avoids -0.0
         "predicted_class": model.classes[int(np.argmax(proba))],
         "class_probabilities": {c: float(p) for c, p in zip(model.classes, proba)},
+    }
+def global_feature_importance(
+    model: SleepRiskModel, df: pd.DataFrame
+) -> Dict[str, float]:
+    """Calculate overall feature importance using permutation importance."""
+    sample = df.sample(
+        n=min(1000, len(df)),
+        random_state=SEED,
+    )
+
+    importance = permutation_importance(
+        model.pipeline,
+        sample[FEATURES],
+        sample[TARGET],
+        scoring="f1_macro",
+        n_repeats=3,
+        random_state=SEED,
+    )
+
+    return {
+        feature: float(value)
+        for feature, value in zip(FEATURES, importance.importances_mean)
     }
