@@ -1,5 +1,7 @@
 # Sleep, Lifestyle, and Daily Performance
 
+[![CI](https://github.com/DarrenTheLamb01/dsc200-sleep-health/actions/workflows/ci.yml/badge.svg)](https://github.com/DarrenTheLamb01/dsc200-sleep-health/actions/workflows/ci.yml)
+
 DSC 200 group project (UCSD, Fall 2026).
 
 ## Overview
@@ -23,7 +25,7 @@ Teammates: Ethan Arnn, Tammy Nguyen, Ethan Hershman.
 
 ## Setup
 
-Requires Python 3.11.
+Requires Python 3.11 or newer (CI runs 3.11 and 3.14). All dependency versions are pinned in `requirements.txt`.
 
 ```bash
 git clone https://github.com/DarrenTheLamb01/dsc200-sleep-health
@@ -33,31 +35,42 @@ source .venv/bin/activate        # Windows: .venv\Scripts\activate
 pip install -r requirements.txt
 ```
 
-**Get the data:** download the CSV from the Kaggle link above and put it in `data/`. The `data/` folder is gitignored, so do not commit the file.
+**Get the data:** download the CSV from the Kaggle link above and save it as `data/sleep_health_dataset.csv`. The `data/` folder is gitignored, so do not commit the file.
+
+**Train the model:** the app needs a trained model, which is also gitignored. Run `python -m src.models.train` once after installing (about 2 minutes). Retrain whenever you change the pinned scikit-learn version, because a saved model only loads under the version that made it.
 
 ## Run
 
 ```bash
-pytest                        # run all tests
+python -m src.models.train    # train and save the model (first time only)
 python -m src.app.app         # start the Dash app
+pytest                        # run all tests
+python -m src.benchmark       # measure how each step scales with data size
 ```
+
+## Tests and CI
+
+`pytest` runs the unit tests (`tests/unit`) and functional tests (`tests/functional`). Most use a small synthetic dataset and a tiny model trained on the fly, so they pass on a fresh clone with no CSV and no saved model. A few tests in `tests/functional/test_real_data.py` check the real CSV and the saved model (data loading, the quality targets in NFR-1, reproducibility in NFR-2); they skip themselves if `data/` or `models/` is empty.
+
+GitHub Actions (`.github/workflows/ci.yml`) installs the pinned requirements and runs `pytest` on Python 3.11 and 3.14 for every push to `main` and every pull request. CI has no dataset, so the real-data tests are skipped there; run `pytest` locally with the CSV and a trained model to run all of them.
 
 ## Project layout
 
 ```
 README.md
-requirements.txt
+requirements.txt # pinned dependencies
+.github/workflows/ci.yml   # runs the tests on every push and pull request
 data/            # raw CSV goes here (gitignored)
 src/
   data/          # loading, cleaning, splitting
   models/        # training, evaluation, explanations
   app/           # Dash app, charts, input form
+  benchmark.py   # scaling measurements
 tests/
   unit/
   functional/
-notebooks/       # exploration only; real logic lives in src/
-models/          # saved model artifacts
-docs/            # spec drafts and diagrams
+benchmarks/      # saved scaling results
+models/          # saved model artifacts (gitignored)
 ```
 
 ## Interfaces between roles
@@ -72,6 +85,7 @@ Code against these signatures so the pieces fit together. If one needs to change
 | `src/models` | `train(train_df, val_df)` | fitted model |
 | `src/models` | `evaluate(model, df)` | dict of metrics |
 | `src/models` | `predict_with_explanation(model, input_dict)` | `{risk_score, top_factors}` |
+| `src/models` | `global_feature_importance(model, df)` | `{feature: importance}` |
 
 ## Model
 
@@ -109,6 +123,26 @@ The model file is gitignored, so each person runs this once locally. The app loa
 | ROC AUC (one-vs-rest) | 0.991 |
 | Recall: Healthy / Mild / Moderate / Severe | 0.996 / 0.907 / 0.791 / 0.831 |
 
+## Scaling
+
+`python -m src.benchmark` times each main step at 10,000, 100,000 (the real dataset) and 1,000,000 rows and saves the table to [`benchmarks/results.md`](benchmarks/results.md). Sizes above 100,000 rows are resampled from the real data with a little noise on `bmi`, so they extrapolate the real data rather than add real people. Results below are from one run on a 10-core Apple-silicon Mac (Python 3.14); numbers will differ on other machines.
+
+| Step | 100,000 rows | 1,000,000 rows | Growth for 10x the data |
+|---|---|---|---|
+| Load + clean + split | 0.31 s | 3.4 s | 11x |
+| Train (3 settings) | 81 s | 307 s | 3.8x |
+| Evaluate on the test set | 0.89 s | 9.9 s | 11x |
+| Feature importance (fixed 1,000-row sample) | 7.5 s | 11 s | 1.5x |
+| One prediction (one click in the app) | 0.13 s | 0.05 s | not monotonic, see below |
+
+**Performance budget** (our own targets, checked at 100,000 rows): load + clean + split within 10 s, training within 180 s, one prediction within 1 s. All three are met (0.31 s, 81 s, 0.13 s).
+
+**What we take from it:**
+- Training is the slowest step at every size and would stay the slowest with 10x more data (about 5 minutes at 1,000,000 rows). It grows slower than the data because the classifier stops early once it stops improving.
+- Loading, cleaning, splitting and evaluating grow roughly in line with the data, but stay in the seconds range even at 1,000,000 rows.
+- Prediction time does not depend on the amount of data directly. It depends on the size of the trained model, and each click scores 24 rows (the person plus one per feature reset to its typical value). We did not investigate why the 100,000-row model was slower than the other two.
+- Not measured: memory use, and the time for the Dash callback itself.
+
 ## Workflow
 - Commit small and often.
-- Requirement IDs (FR-1, NFR-1) and test IDs (UT-1, FT-1) are defined in `docs/`.
+- Requirement IDs (FR-1, NFR-1) and test IDs (UT-1, FT-1) come from the project spec we submitted to the course.
