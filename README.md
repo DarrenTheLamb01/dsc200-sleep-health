@@ -89,7 +89,18 @@ Code against these signatures so the pieces fit together. If one needs to change
 
 ## Model
 
-**Classifier:** `HistGradientBoostingClassifier` with balanced class weights, predicting `sleep_disorder_risk` (Healthy / Mild / Moderate / Severe). Three hyperparameter settings are tried and the best by validation macro-F1 is kept. It beat logistic regression (macro-F1 0.72) and random forest (0.85) on the same features.
+**Classifier:** `HistGradientBoostingClassifier` with balanced class weights, predicting `sleep_disorder_risk` (Healthy / Mild / Moderate / Severe). Three hyperparameter settings are tried and the best by validation macro-F1 is kept.
+
+**Baselines:** `python -m src.models.baselines` fits simpler models on the same features, preprocessing and 70/15/15 split, and scores them all on the test set:
+
+| Model | Macro-F1 | Accuracy | Balanced accuracy | Severe recall |
+|---|---|---|---|---|
+| Most frequent class (always "Healthy") | 0.176 | 0.542 | 0.250 | 0.000 |
+| Logistic regression | 0.723 | 0.800 | 0.762 | 0.807 |
+| Random forest (300 trees) | 0.831 | 0.906 | 0.842 | 0.782 |
+| **Gradient boosting (chosen)** | **0.867** | **0.942** | **0.881** | **0.831** |
+
+The gap to logistic regression suggests the relationships are non-linear. Gradient boosting also beats the random forest on every metric. All models use balanced class weights except the most-frequent baseline.
 
 **Features** (defined in `src/models/features.py`): only things a person can report about themselves, such as age, BMI, sleep duration, sleep latency, wake-ups, caffeine, alcohol, screen time, exercise, steps, naps, stress, work hours, resting heart rate, sleep aids, shift work, room temperature, weekend sleep difference, gender, occupation, chronotype, mental health condition and day type.
 
