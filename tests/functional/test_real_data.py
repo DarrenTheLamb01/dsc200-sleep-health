@@ -6,9 +6,11 @@ These are skipped on a fresh clone. To enable them:
 """
 from pathlib import Path
 
+import numpy as np
 import pytest
 
 from src.data.pipeline import clean_data, load_data, split_data
+from src.models import model as M
 from src.models.features import CLASS_ORDER, FEATURES, TARGET
 from src.models.model import evaluate, load_model, predict_with_explanation
 
@@ -41,10 +43,27 @@ def test_real_csv_loads_cleans_and_splits(splits):
 
 
 @needs_model
-def test_saved_model_meets_quality_floor_on_held_out_test_set(splits):
+def test_nfr1_saved_model_meets_quality_targets_on_test_set(splits):
+    """NFR-1: macro-F1 >= 0.80 and recall >= 0.75 for Moderate and Severe."""
     metrics = evaluate(load_model(MODEL), splits[2])
-    assert metrics["macro_f1"] >= 0.85
-    assert metrics["roc_auc_ovr"] >= 0.97
+    assert metrics["macro_f1"] >= 0.80
+    assert metrics["recall_moderate"] >= 0.75
+    assert metrics["recall_severe"] >= 0.75
+
+
+@needs_data
+def test_nfr2_same_data_and_seed_give_same_split_and_same_model(splits, monkeypatch):
+    """NFR-2: the split and the trained model are reproducible."""
+    again = split_data(clean_data(load_data(CSV)), TARGET, 42)
+    for first, second in zip(splits, again):
+        assert list(first.index) == list(second.index)
+
+    # One hyperparameter setting keeps this fast; the seed handling is the same.
+    monkeypatch.setattr(M, "PARAM_GRID", [{"learning_rate": 0.1, "max_leaf_nodes": 31}])
+    sample = splits[0].sample(8000, random_state=0)
+    val = splits[1].head(2000)
+    a, b = M.train(sample, val), M.train(sample, val)
+    np.testing.assert_array_equal(a.predict_proba(val), b.predict_proba(val))
 
 
 @needs_model
