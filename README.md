@@ -116,9 +116,9 @@ The gap to logistic regression suggests the relationships are non-linear. Gradie
 | `country`, `season` | No relationship with the target in this data |
 | `person_id` | Identifier |
 
-**Risk score:** expected severity across the four classes, scaled to [0, 1] (Healthy = 0, Mild = 1/3, Moderate = 2/3, Severe = 1).
+**Risk score:** expected severity across the four classes, scaled to [0, 1] (Healthy = 0, Mild = 1/3, Moderate = 2/3, Severe = 1). The model functions return this 0-1 value; the app shows it multiplied by 100 as a score out of 100, with one decimal (for example 0.352 is shown as 35.2). It is not the probability of having a disorder.
 
-**Top factors:** for each feature, the change in risk score when that feature is reset to a typical training value (median, or most common category). The five largest by size are returned; positive means the feature raises this person's risk. Fields left out of `input_dict` are filled with typical values, so a partial form still works.
+**Top factors:** for each feature, the change in risk score when that feature is reset to a typical training value (median, or most common category). The five largest by size are returned; positive means the feature raises this person's risk. The model functions give these changes on the 0-1 scale; the app multiplies them by 100 and labels them as points of the 0-100 score (for example +0.12 is shown as +12 points). Fields left out of `input_dict` are filled with typical values, so a partial form still works.
 
 **Train and save:**
 
