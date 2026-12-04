@@ -46,3 +46,11 @@ def test_load_splits_returns_three_parts_covering_all_rows(df, tmp_path):
     df.to_csv(csv, index=False)
     train_df, val_df, test_df = T.load_splits(str(csv))
     assert len(train_df) + len(val_df) + len(test_df) == len(df)
+
+
+def test_load_splits_rejects_bad_data_with_a_clear_error(df, tmp_path):
+    """validate_data must actually run on the training path."""
+    csv = tmp_path / "bad.csv"
+    df.drop(columns=["stress_score"]).to_csv(csv, index=False)
+    with pytest.raises(ValueError, match="stress_score"):
+        T.load_splits(str(csv))

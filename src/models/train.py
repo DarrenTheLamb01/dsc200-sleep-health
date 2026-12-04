@@ -9,6 +9,7 @@ from typing import Tuple
 import pandas as pd
 from sklearn.model_selection import train_test_split
 
+from src.data.pipeline import clean_data, load_data, split_data, validate_data
 from src.models.features import TARGET
 from src.models.model import DEFAULT_MODEL_PATH, SEED, evaluate, save_model, train
 
@@ -18,7 +19,8 @@ DEFAULT_DATA_PATH = "data/sleep_health_dataset.csv"
 def _fallback_split(
     df: pd.DataFrame, target: str, seed: int
 ) -> Tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
-    """70/15/15 stratified split, used until src/data/pipeline.py exists."""
+    """Reference 70/15/15 stratified split. Not used for training any more:
+    tests check that src.data.pipeline.split_data gives identical rows."""
     train_df, rest = train_test_split(
         df, test_size=0.30, stratify=df[target], random_state=seed
     )
@@ -29,15 +31,12 @@ def _fallback_split(
 
 
 def load_splits(path: str) -> Tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
-    """Use the data lead's pipeline when available, otherwise a local fallback."""
-    try:
-        from src.data.pipeline import clean_data, load_data, split_data
-    except ImportError:
-        print("src.data.pipeline not found; using fallback loading and split.")
-        df = pd.read_csv(path)
-        return _fallback_split(df, TARGET, SEED)
+    """Load, clean, validate and split the data.
 
-    df = clean_data(load_data(path))
+    Raises ValueError (listing every problem) if the cleaned data is not fit
+    for training, instead of failing later with a confusing error.
+    """
+    df = validate_data(clean_data(load_data(path)))
     return split_data(df, TARGET, SEED)
 
 

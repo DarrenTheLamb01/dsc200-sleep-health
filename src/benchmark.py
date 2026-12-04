@@ -25,7 +25,7 @@ from typing import Callable, Dict, List, Tuple
 import numpy as np
 import pandas as pd
 
-from src.data.pipeline import clean_data, load_data, split_data
+from src.data.pipeline import clean_data, load_data, split_data, validate_data
 from src.models import model as M
 from src.models.features import FEATURES, TARGET
 
@@ -37,7 +37,7 @@ REAL_SIZE = 100_000  # the budget is judged at the size of the real dataset
 # Performance budget, checked at REAL_SIZE. Chosen from how the app is used:
 # a person waits for one click, but data prep and training run offline.
 BUDGETS = {
-    "load + clean + split": 10.0,  # seconds, offline
+    "load + clean + validate + split": 10.0,  # seconds, offline
     "train": 180.0,                # seconds, offline, 3 hyperparameter settings
     "predict (one click)": 1.0,    # seconds, interactive
 }
@@ -74,9 +74,11 @@ def run_size(base: pd.DataFrame, n: int) -> Dict[str, float]:
         df.to_csv(csv, index=False)
         t_load, raw = timed(load_data, csv)
     t_clean, cleaned = timed(clean_data, raw)
+    t_valid, _ = timed(validate_data, cleaned)
     t_split, (train_df, val_df, test_df) = timed(split_data, cleaned, TARGET, 42)
-    times["load"], times["clean"], times["split"] = t_load, t_clean, t_split
-    times["load + clean + split"] = t_load + t_clean + t_split
+    times["load"], times["clean"] = t_load, t_clean
+    times["validate"], times["split"] = t_valid, t_split
+    times["load + clean + validate + split"] = t_load + t_clean + t_valid + t_split
 
     times["train"], model = timed(M.train, train_df, val_df)
     times["evaluate (test set)"], _ = timed(M.evaluate, model, test_df)
@@ -95,7 +97,7 @@ def run_size(base: pd.DataFrame, n: int) -> Dict[str, float]:
 
 
 STEP_ORDER = [
-    "load", "clean", "split", "load + clean + split",
+    "load", "clean", "validate", "split", "load + clean + validate + split",
     "train", "evaluate (test set)", "feature importance", "predict (one click)",
 ]
 

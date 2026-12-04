@@ -52,6 +52,8 @@ python -m src.benchmark       # measure how each step scales with data size
 
 `pytest` runs the unit tests (`tests/unit`) and functional tests (`tests/functional`). Most use a small synthetic dataset and a tiny model trained on the fly, so they pass on a fresh clone with no CSV and no saved model. A few tests in `tests/functional/test_real_data.py` check the real CSV and the saved model (data loading, the quality targets in NFR-1, reproducibility in NFR-2); they skip themselves if `data/` or `models/` is empty.
 
+**Data checks:** `validate_data` (in `src/data/pipeline.py`) runs after cleaning on every training run. It checks that all required columns are present, numeric columns are numeric, class labels are valid, no missing values are left, and values are in plausible ranges. `tests/unit/test_validation.py` feeds it deliberately bad data, and `test_train.py` checks that training stops on bad data. The data is a single CSV, so there are no joins to check.
+
 GitHub Actions (`.github/workflows/ci.yml`) installs the pinned requirements and runs `pytest` on Python 3.11 and 3.14 for every push to `main` and every pull request. CI has no dataset, so the real-data tests are skipped there; run `pytest` locally with the CSV and a trained model to run all of them.
 
 ## Project layout
@@ -62,7 +64,7 @@ requirements.txt # pinned dependencies
 .github/workflows/ci.yml   # runs the tests on every push and pull request
 data/            # raw CSV goes here (gitignored)
 src/
-  data/          # loading, cleaning, splitting
+  data/          # loading, cleaning, validation, splitting
   models/        # training, evaluation, explanations
   app/           # Dash app, charts, input form
   benchmark.py   # scaling measurements
@@ -81,6 +83,7 @@ Code against these signatures so the pieces fit together. If one needs to change
 |---|---|---|
 | `src/data` | `load_data(path)` | DataFrame |
 | `src/data` | `clean_data(df)` | DataFrame |
+| `src/data` | `validate_data(df)` | the same DataFrame, or raises `ValueError` listing every problem |
 | `src/data` | `split_data(df, target, seed)` | train, val, test DataFrames |
 | `src/models` | `train(train_df, val_df)` | fitted model |
 | `src/models` | `evaluate(model, df)` | dict of metrics |
@@ -123,7 +126,7 @@ The gap to logistic regression suggests the relationships are non-linear. Gradie
 python -m src.models.train    # writes models/sleep_risk_model.joblib
 ```
 
-The model file is gitignored, so each person runs this once locally. The app loads it with `load_model()`. The script uses `src/data/pipeline.py` when it exists, and otherwise does its own 70/15/15 stratified split.
+The model file is gitignored, so each person runs this once locally. The app loads it with `load_model()`. The script loads, cleans, validates and splits the data with `src/data/pipeline.py`, so bad data stops training with a clear list of problems instead of failing later.
 
 **Test set results** (15,000 held-out rows):
 
@@ -136,23 +139,25 @@ The model file is gitignored, so each person runs this once locally. The app loa
 
 ## Scaling
 
-`python -m src.benchmark` times each main step at 10,000, 100,000 (the real dataset) and 1,000,000 rows and saves the table to [`benchmarks/results.md`](benchmarks/results.md). Sizes above 100,000 rows are resampled from the real data with a little noise on `bmi`, so they extrapolate the real data rather than add real people. Results below are from one run on a 10-core Apple-silicon Mac (Python 3.14); numbers will differ on other machines.
+`python -m src.benchmark` times each main step at 10,000, 100,000 (the real dataset) and 1,000,000 rows and saves the table to [`benchmarks/results.md`](benchmarks/results.md). Sizes above 100,000 rows are resampled from the real data with a little noise on `bmi`, so they extrapolate the real data rather than add real people. Results below are from one run on a 10-core Apple-silicon Mac (Python 3.14).
 
 | Step | 100,000 rows | 1,000,000 rows | Growth for 10x the data |
 |---|---|---|---|
-| Load + clean + split | 0.31 s | 3.4 s | 11x |
-| Train (3 settings) | 81 s | 307 s | 3.8x |
-| Evaluate on the test set | 0.89 s | 9.9 s | 11x |
-| Feature importance (fixed 1,000-row sample) | 7.5 s | 11 s | 1.5x |
-| One prediction (one click in the app) | 0.13 s | 0.05 s | not monotonic, see below |
+| Load + clean + validate + split | 0.33 s | 3.3 s | 9.9x |
+| Train (3 settings) | 43 s | 292 s | 6.9x |
+| Evaluate on the test set | 0.87 s | 8.5 s | 9.8x |
+| Feature importance (fixed 1,000-row sample) | 3.2 s | 4.6 s | 1.4x |
+| One prediction (one click in the app) | 0.044 s | 0.090 s | 2.0x |
 
-**Performance budget** (our own targets, checked at 100,000 rows): load + clean + split within 10 s, training within 180 s, one prediction within 1 s. All three are met (0.31 s, 81 s, 0.13 s).
+**Performance budget** (our own targets, checked at 100,000 rows): load + clean + validate + split within 10 s, training within 180 s, one prediction within 1 s. All three are met (0.33 s, 43 s, 0.044 s).
+
+**How much to trust the numbers:** this is one run per size. An earlier run of the same script on the same machine gave 81 s for training at 100,000 rows (3.8x growth to 1,000,000 rows) and 0.13 s for one prediction, so training and prediction times can vary by a factor of two or three between runs. Read the table as orders of magnitude, not exact figures. The budget was met in both runs.
 
 **What we take from it:**
-- Training is the slowest step at every size and would stay the slowest with 10x more data (about 5 minutes at 1,000,000 rows). It grows slower than the data because the classifier stops early once it stops improving.
-- Loading, cleaning, splitting and evaluating grow roughly in line with the data, but stay in the seconds range even at 1,000,000 rows.
-- Prediction time does not depend on the amount of data directly. It depends on the size of the trained model, and each click scores 24 rows (the person plus one per feature reset to its typical value). We did not investigate why the 100,000-row model was slower than the other two.
-- Not measured: memory use, and the time for the Dash callback itself.
+- Training is the slowest step at every size and would stay the slowest with 10x more data (about 5 minutes at 1,000,000 rows in the latest run).
+- Loading, cleaning, validating, splitting and evaluating grow roughly in line with the data (about 10x for 10x the data), and stay in the seconds range even at 1,000,000 rows.
+- Feature importance is almost flat because it always uses a sample of at most 1,000 rows. One prediction stays far under a second at every size; each click scores 24 rows (the person plus one per feature reset to its typical value).
+- Not measured: memory use, the time for the Dash callback itself, and repeated runs for a proper average.
 
 ## Workflow
 - Commit small and often.

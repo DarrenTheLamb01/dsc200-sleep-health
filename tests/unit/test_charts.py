@@ -1,6 +1,4 @@
 """Unit tests for the chart builders in src/app/app.py."""
-from types import SimpleNamespace
-
 import pandas as pd
 import pytest
 

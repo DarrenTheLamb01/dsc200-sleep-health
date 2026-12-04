@@ -7,9 +7,9 @@ import pandas as pd
 import plotly.graph_objects as go
 from dash import Dash, Input, Output, State, dcc, html
 from src.models.model import (
+    global_feature_importance,
     load_model,
     predict_with_explanation,
-    global_feature_importance,
 )
 
 from src.models.features import (
@@ -18,7 +18,6 @@ from src.models.features import (
     CLASS_ORDER,
     TARGET,
 )
-from src.models.model import load_model, predict_with_explanation
 
 
 ROOT = Path(__file__).resolve().parents[2]
